@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kurisu 엔진 구조도</title>
+<meta name="claude:search" content="MapleBonk 게임잼 프로젝트가 쓰는 자체 C++/Direct3D 11 엔진 Kurisu의 구조를 코드 기준으로 그린 기술 도감입니다. 런타임 계층도, UObject 상속 트리, 객체 소유 트리, 프레임 루프, 렌더 패스, 빌드 모듈 의존, 리플렉션 등록, 에셋 임포트 파이프라인을 한 페이지에서 봅니다. 흰 바탕에 검은 선, 민트색으로 게임 모듈을 구분한 엔지니어링 도면 스타일이며, Game Engine Architecture 책의 런타임 계층도를 닮았습니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  work: 팀원과 공유하는 엔진 기술 도감, 신문 그래픽 데스크처럼 정확하고 촘촘하게
+   IDEA   GDC 포스터처럼 인쇄된 엔진 아키텍처 도면. 계층은 쌓인 판, 우리 코드만 민트로 칠한다
+   PICTURE 첫 화면은 Gregory식 런타임 계층도 전체. 이후 각 절마다 큰 그림 하나
+   COLOUR 흰 바탕·검은 잉크, 게임 모듈 민트 #b8f5d0, 에디터는 반전(검정 판), 서드파티는 빗금
+   TYPE   Space Grotesk 700 제목 + Inter/Noto Sans KR 본문, 식별자는 JetBrains Mono
+   LAYOUT 제목·핵심 수치 한 줄 → 계층도(좌) + 에디터 기둥(우). 900px 미만 1열, 600px 미만 라벨 위로 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1011);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5a5f66,#9da3a9);--line:light-dark(#d6d8db,#2e3236);--panel:light-dark(#f3f4f5,#181a1c);--mint:#b8f5d0;--mintink:#0b3a21;--hatch:light-dark(#e4e6e8,#26292c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+h1,h2,h3{font-family:"Space Grotesk","Noto Sans KR",sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(34px,5vw,52px);text-wrap:balance}
+h2{font-size:clamp(26px,3.2vw,34px);text-wrap:balance}
+h3{font-size:17px;letter-spacing:-.01em}
+p{margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;max-width:68ch;color:var(--ink);margin-top:14px}
+.sub{color:var(--mute);font-size:15px;max-width:72ch;margin-top:10px}
+.head{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--ink)}
+.fg{padding:10px 10px 8px 0;border-bottom:1px solid var(--line)}
+.fg b{display:block;font:700 clamp(26px,3vw,34px)/1 "Space Grotesk",sans-serif}
+.fg span{font-size:13px;color:var(--mute)}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px);white-space:nowrap}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px}
+nav a:hover,nav a:focus-visible{background:var(--panel);outline:none}
+@media(max-width:900px){nav{position:static}}
+.scroll{overflow-x:auto}
+.sect{border-top:2px solid var(--ink)}
+.sh{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:end;margin-bottom:22px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--mute);margin-top:14px}
+.legend i{display:inline-block;width:14px;height:14px;border:1px solid var(--ink);vertical-align:-2px;margin-right:6px}
+.k-eng{background:var(--bg)}
+.k-game{background:var(--mint)}
+.k-ed{background:var(--ink)}
+.k-tp{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,var(--bg) 4px 8px)}
+.k-os{background:var(--panel)}
+/* 1. 계층도 */
+.arch{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:10px}
+.layers{display:grid;gap:6px}
+.lay{display:grid;grid-template-columns:150px minmax(0,1fr);border:1.5px solid var(--ink);background:var(--bg)}
+.ln{padding:10px 12px;border-right:1.5px solid var(--ink)}
+.ln b{display:block;font-size:14.5px;line-height:1.3}
+.ln i{display:block;font-style:normal;font-size:12px;color:var(--mute);margin-top:3px;line-height:1.3}
+.mods{display:flex;flex-wrap:wrap;gap:6px;padding:7px}
+.m{flex:1 1 190px;border:1px solid var(--line);background:var(--bg);padding:6px 9px 7px}
+.m code{display:block;font-size:12.5px;font-weight:500}
+.m p{font-size:13px;color:var(--mute);line-height:1.45;margin-top:2px}
+.lay.game{background:var(--mint);color:var(--mintink)}
+.lay.game .ln{border-color:var(--ink)}
+.lay.game .ln i,.lay.game .m p{color:#24553a}
+.lay.game .m{background:#d9fbe6;border-color:#7fd8a5}
+.lay.tp{background:repeating-linear-gradient(135deg,var(--hatch) 0 5px,var(--bg) 5px 10px)}
+.lay.os{background:var(--panel)}
+.m.edonly{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.m.edonly p{color:color-mix(in srgb,var(--bg) 72%,var(--ink))}
+.subs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.subs .sb:first-child{grid-column:1/-1}
+.subs .sb:first-child .tier .m{flex:1 1 220px}
+.sb{border:1.5px solid var(--ink);display:flex;flex-direction:column}
+.sb>h3{padding:9px 11px;border-bottom:1.5px solid var(--ink);font-size:14.5px}
+.sb>h3 small{display:block;font:400 12px Inter,sans-serif;color:var(--mute);margin-top:2px;letter-spacing:0}
+.sb .mods{flex-direction:column;flex-wrap:nowrap}
+.sb .m{flex:none}
+.tiers{display:grid;gap:5px;padding:7px}
+.tier{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px;align-items:stretch}
+.tier>span{font-size:12px;color:var(--mute);padding-top:7px;line-height:1.3}
+.tier .row{display:flex;flex-wrap:wrap;gap:5px}
+.tier .m{flex:1 1 160px}
+.tools{background:var(--ink);color:var(--bg);padding:12px;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--ink)}
+.tools h3{font-size:16px}
+.tools>p{font-size:12.5px;color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.tb{border:1px solid color-mix(in srgb,var(--bg) 30%,var(--ink));padding:8px 10px}
+.tb code{display:block;font-size:12.5px;font-weight:500}
+.tb p{font-size:12.5px;line-height:1.45;color:color-mix(in srgb,var(--bg) 75%,var(--ink));margin-top:3px}
+.tb.ht{background:var(--bg);color:var(--ink);border-color:var(--bg)}
+.tb.ht p{color:var(--mute)}
+.note{font-size:14px;color:var(--mute);margin-top:14px;max-width:90ch}
+@media(max-width:1060px){.arch{grid-template-columns:minmax(0,1fr)}.subs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.lay{grid-template-columns:minmax(0,1fr)}.ln{border-right:0;border-bottom:1.5px solid var(--ink)}.subs{grid-template-columns:minmax(0,1fr)}.tier{grid-template-columns:minmax(0,1fr)}.tier>span{padding-top:0}.head,.sh{grid-template-columns:minmax(0,1fr)}}
+/* 2·3. 트리 */
+.tools-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+input[type=search]{font:16px Inter,"Noto Sans KR",sans-serif;padding:10px 14px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);width:min(340px,100%);border-radius:0}
+input[type=search]:focus-visible{outline:3px solid var(--mint);outline-offset:1px}
+.hits{font-size:14px;color:var(--mute)}
+.rootline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;font-size:14px}
+.rootline .arrow{color:var(--mute)}
+.tcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tcol{border:1.5px solid var(--ink);padding:12px 12px 14px}
+.tcol>h3{margin-bottom:10px}
+.tcol>h3 span{font:400 13px Inter,sans-serif;color:var(--mute);margin-left:6px}
+@media(max-width:1060px){.tcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.tcols{grid-template-columns:minmax(0,1fr)}}
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{padding-left:16px}
+.tree li{position:relative;padding:3px 0 3px 16px}
+.tree ul>li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid var(--line)}
+.tree ul>li:last-child::before{bottom:auto;height:17px}
+.tree ul>li::after{content:"";position:absolute;left:0;top:17px;width:12px;border-top:1px solid var(--line)}
+.tree>li{padding-left:0}
+.cn{display:inline-flex;align-items:baseline;gap:6px;border:1px solid var(--ink);padding:2px 8px;font:500 12.5px "JetBrains Mono",monospace;background:var(--bg);color:var(--ink);transition:opacity .15s}
+.cn small{font:400 11.5px Inter,sans-serif;color:var(--mute)}
+.cn em{font:600 11.5px Inter,sans-serif;font-style:normal;color:var(--mute)}
+.cn.g{background:var(--mint);color:var(--mintink);border-color:#3fae70}
+.cn.g small,.cn.g em{color:#24553a}
+.cn.ed{background:var(--ink);color:var(--bg)}
+.cn.ed small,.cn.ed em{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.leaves{display:flex;flex-wrap:wrap;gap:4px}
+.leaves .cn{border-color:var(--line)}
+.leaves .cn.g{border-color:#3fae70}
+.searching .cn{opacity:.28}
+.searching .cn.hit{opacity:1;outline:2.5px solid var(--ink);outline-offset:1px}
+.side3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+@media(max-width:1060px){.side3{grid-template-columns:minmax(0,1fr)}}
+.tcol.soft{border-style:dashed}
+/* 소유 트리 */
+.own .tree li{padding-top:5px;padding-bottom:5px}
+.own .tree ul>li:last-child::before{height:21px}
+.own .tree ul>li::after{top:21px}
+.on{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.edge{font:600 11.5px Inter,sans-serif;padding:1px 7px;border:1px solid var(--ink);white-space:nowrap}
+.edge.own{background:var(--ink);color:var(--bg)}
+.edge.outer{background:var(--ink);color:var(--bg);border-style:double;border-width:3px;padding:0 5px}
+.edge.ref{border-style:dashed;color:var(--mute)}
+.edge.make{background:var(--mint);color:var(--mintink);border-color:#3fae70}
+.edge.reg{background:var(--panel)}
+.mem{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.nd{display:inline-block;margin-top:3px;border:1.5px solid var(--ink);padding:3px 9px;font:500 13px "JetBrains Mono",monospace;background:var(--bg)}
+.nd.ed{background:var(--ink);color:var(--bg)}
+.nd.g{background:var(--panel);border-style:dashed}
+.nd.u{box-shadow:3px 3px 0 var(--mint)}
+.nd small{font:400 12px Inter,"Noto Sans KR",sans-serif;color:var(--mute);margin-left:8px}
+.nd.ed small{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.owncols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px}
+@media(max-width:980px){.owncols{grid-template-columns:minmax(0,1fr)}}
+.box{border:1.5px solid var(--ink);padding:14px}
+.box.tint{background:var(--panel)}
+.box h3{margin-bottom:8px}
+.box p,.box li{font-size:14.5px}
+.box ol,.box ul{margin:6px 0 0;padding-left:20px}
+/* 4. 프레임 루프 */
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:10px;row-gap:6px;position:relative;background:linear-gradient(to right,transparent calc(12.5% - .5px),var(--line) calc(12.5% - .5px) calc(12.5% + .5px),transparent 0) 0 0/25% 100% repeat-x}
+.lh{position:sticky;top:52px;z-index:2;background:var(--ink);color:var(--bg);padding:8px 10px;font:500 13px "JetBrains Mono",monospace;text-align:center}
+.lh small{display:block;font:400 11.5px Inter,"Noto Sans KR",sans-serif;opacity:.75}
+@media(max-width:900px){.lh{top:0}}
+.st{border:1.5px solid var(--ink);background:var(--bg);padding:7px 10px;position:relative;z-index:1}
+.st code{font-size:12.5px;font-weight:500;display:block;overflow-wrap:anywhere}
+.st p{font-size:13px;color:var(--mute);line-height:1.45;margin-top:2px}
+.st.phys{background:var(--mint);color:var(--mintink);border-color:#3fae70}
+.st.phys p{color:#24553a}
+.st.ren{background:var(--ink);color:var(--bg)}
+.st.ren p{color:color-mix(in srgb,var(--bg) 72%,var(--ink))}
+.st b{font:600 11px Inter,sans-serif;display:inline-block;margin-right:6px;color:inherit;opacity:.7}
+.phase{grid-column:1/-1;font:600 13px Inter,"Noto Sans KR",sans-serif;padding:10px 0 2px;border-bottom:1px solid var(--ink);background:var(--bg);position:relative;z-index:1}
+.st .ln2{display:none;font:500 11px Inter,sans-serif;color:var(--mute)}
+@media(max-width:700px){.lanes{grid-template-columns:minmax(0,1fr);background:none}.lh{display:none}.st{grid-column:1!important}.st .ln2{display:block}}
+/* 5. 렌더 패스 */
+.rg{display:grid;grid-template-columns:200px minmax(0,1fr);border-top:1.5px solid var(--ink)}
+.rg:last-child{border-bottom:1.5px solid var(--ink)}
+.rgl{padding:12px 12px 12px 0}
+.rgl b{display:block;font-size:15px}
+.rgl span{font-size:13px;color:var(--mute);display:block;margin-top:4px;line-height:1.45}
+.rgl code{font-size:12px}
+.passes{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 0 12px 12px;border-left:1.5px solid var(--ink)}
+.rg.hdr .passes{background:linear-gradient(90deg,color-mix(in srgb,var(--mint) 55%,var(--bg)),var(--bg))}
+.ps{position:relative;border:1.5px solid var(--ink);background:var(--bg);padding:6px 9px;min-width:132px;flex:0 1 auto}
+.ps::after{content:"";position:absolute;right:-17px;top:50%;width:12px;border-top:1.5px solid var(--ink)}
+.ps::before{content:"";position:absolute;right:-18px;top:calc(50% - 4px);border:4.5px solid transparent;border-left:6px solid var(--ink);transform:translateX(5px)}
+.ps:last-child::after,.ps:last-child::before{display:none}
+.ps code{display:block;font-size:12.5px;font-weight:600}
+.ps small{display:block;font-size:12px;color:var(--mute);line-height:1.4}
+.ps.c{border-style:solid;box-shadow:inset 0 0 0 3px var(--bg),inset 0 0 0 4.5px var(--ink)}
+.ps.d{border-style:dashed}
+.ps.e{background:var(--ink);color:var(--bg)}
+.ps.e small{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.ps.e::after{border-color:var(--ink)}
+.ps.key{background:var(--mint);color:var(--mintink);border-color:var(--ink)}
+.ps.key small{color:#24553a}
+@media(max-width:700px){.rg{grid-template-columns:minmax(0,1fr)}.rgl{padding-bottom:4px}.passes{border-left:0;padding-left:0}}
+/* 6. 모듈 SVG */
+.svgbox{border:1.5px solid var(--ink);padding:14px;overflow-x:auto}
+.svgbox svg{display:block;width:100%;min-width:860px;height:auto;color:var(--ink)}
+svg text{font-family:Inter,"Noto Sans KR",sans-serif;font-size:13px;fill:currentColor}
+svg .t{font:700 18px "Space Grotesk",sans-serif}
+svg .s{fill:var(--mute);font-size:12.5px}
+svg .mono{font-family:"JetBrains Mono",monospace;font-size:12.5px}
+svg .lbl{font-size:12.5px;font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .inv text{fill:var(--bg)}
+svg .inv .s{fill:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+svg .mintt{fill:var(--mintink);font-weight:600}
+svg .acc{font-weight:600}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+/* 7. 리플렉션 */
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px}
+.fs{border:1.5px solid var(--ink);padding:12px;position:relative;background:var(--bg)}
+.fs:not(:last-child)::after{content:"→";position:absolute;right:-19px;top:40%;font:700 18px Inter,sans-serif}
+.fs h3{font-size:15px;margin-bottom:6px}
+.fs p{font-size:13.5px;color:var(--mute);line-height:1.5}
+.fs code{font-size:12px;color:var(--ink);overflow-wrap:break-word}
+.fs.k{background:var(--mint);color:var(--mintink);border-color:var(--ink)}
+.fs.k p{color:#24553a}
+.fs.k code{color:var(--mintink)}
+.fs.e{background:var(--ink);color:var(--bg)}
+.fs.e p,.fs.e code{color:color-mix(in srgb,var(--bg) 78%,var(--ink))}
+@media(max-width:1200px){.flow{grid-template-columns:minmax(0,1fr);gap:24px}.fs:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-21px}}
+.codes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px;margin-top:16px}
+@media(max-width:900px){.codes{grid-template-columns:minmax(0,1fr)}}
+.code{border:1.5px solid var(--ink)}
+.code .bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-bottom:1.5px solid var(--ink);font:500 12.5px "JetBrains Mono",monospace}
+.code button{font:500 13px Inter,sans-serif;min-height:34px;padding:4px 12px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.code button:hover,.code button:focus-visible{background:var(--mint);color:var(--mintink);outline:none}
+pre{margin:0;padding:12px;overflow-x:auto;font:12.5px/1.55 "JetBrains Mono",monospace;background:var(--panel)}
+/* 8. 에셋 파이프라인 */
+.ap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1.1fr);gap:26px}
+.apc{border:1.5px solid var(--ink);position:relative}
+.apc>h3{padding:10px 12px;border-bottom:1.5px solid var(--ink)}
+.apc>h3 small{display:block;font:400 12.5px Inter,sans-serif;color:var(--mute);margin-top:3px;letter-spacing:0}
+.apc.ed>h3{background:var(--ink);color:var(--bg)}
+.apc.ed>h3 small{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.apc.disk{background:repeating-linear-gradient(135deg,var(--hatch) 0 5px,var(--bg) 5px 10px)}
+.apc.disk>h3{background:var(--bg)}
+.apc:not(:last-child)::after{content:"→";position:absolute;right:-22px;top:46px;font:700 18px Inter,sans-serif}
+.apc ol,.apc ul{list-style:none;margin:0;padding:8px;display:grid;gap:6px}
+.apc li{border:1px solid var(--line);background:var(--bg);padding:7px 10px;font-size:13.5px;line-height:1.45}
+.apc li code{font-size:12.5px;font-weight:500;overflow-wrap:anywhere}
+.apc li span{display:block;color:var(--mute);font-size:13px}
+.apc li.k{background:var(--mint);color:var(--mintink);border-color:#3fae70}
+.apc li.k span{color:#24553a}
+@media(max-width:900px){.ap{grid-template-columns:minmax(0,1fr)}.apc:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-25px}}
+footer{border-top:2px solid var(--ink);font-size:14px;color:var(--mute)}
+footer code{font-size:12.5px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap head">
+  <div>
+   <h1>Kurisu 엔진 구조도</h1>
+   <p class="lede">MapleBonk가 돌아가는 자체 C++20 · Direct3D 11 엔진을 소스 코드에서 직접 읽어 그린 여덟 장의 그림입니다. 그림 속 모든 클래스·모듈·파일 이름은 저장소에 실제로 있는 것만 썼습니다.</p>
+   <div class="legend" aria-label="범례">
+    <span><i class="k-eng"></i>엔진 런타임 (KurisuEngine)</span>
+    <span><i class="k-game"></i>게임 모듈 (Source/Gameplay)</span>
+    <span><i class="k-ed"></i>에디터·툴 전용</span>
+    <span><i class="k-tp"></i>서드파티</span>
+    <span><i class="k-os"></i>OS·하드웨어</span>
+   </div>
+  </div>
+  <div class="figs">
+   <div class="fg"><b>5</b><span>premake 프로젝트</span></div>
+   <div class="fg"><b>26</b><span>Runtime 모듈 폴더</span></div>
+   <div class="fg"><b>12</b><span>ThirdParty 라이브러리</span></div>
+   <div class="fg"><b id="ncls">157</b><span>UObject 파생 U/A 클래스</span></div>
+   <div class="fg"><b>10</b><span>에셋 에디터</span></div>
+   <div class="fg"><b>41</b><span>HLSL 셰이더 (+14 hlsli)</span></div>
+  </div>
+ </div>
+</header>
+
+<nav aria-label="다이어그램 목록"><div class="scroll">
+ <a href="#layers">계층도</a><a href="#inherit">상속 트리</a><a href="#own">소유 트리</a><a href="#loop">프레임 루프</a><a href="#render">렌더 패스</a><a href="#modules">빌드 모듈</a><a href="#reflect">리플렉션</a><a href="#assets">에셋 파이프라인</a>
+</div></nav>
+
+<!-- 1. 계층도 -->
+<section class="band" id="layers"><div class="wrap">
+ <div class="sh"><div><h2>런타임 엔진 계층도</h2></div>
+  <p class="sub">『Game Engine Architecture』의 런타임 아키텍처 그림 순서대로, 아래(하드웨어)에서 위(게임 코드)로 쌓았습니다. 칸마다 <code>Source/Runtime</code>의 실제 폴더와 그 안의 대표 클래스입니다. 오른쪽 검은 기둥은 런타임에 들어가지 않는 툴입니다.</p></div>
+ <div class="arch">
+  <div class="layers">
+   <div class="lay game"><div class="ln"><b>게임 전용 서브시스템</b><i>Game-specific subsystems · Source/Gameplay</i></div><div class="mods">
+    <div class="m"><code>Gameplay/</code><p>AKurisuGameMode · AEarthGameMode · AMyCharacter · AKurisuCharacter · AMyPlayerController</p></div>
+    <div class="m"><code>Gameplay/Moon</code><p>AMoonGameMode · AMoonPlayerController</p></div>
+    <div class="m"><code>Gameplay/Vehicle</code><p>ARover</p></div>
+    <div class="m"><code>Gameplay/Animation</code><p>UMyAnimInstance · UKurisuAnimInstance · UAnimNotifyState_AttackWindow</p></div>
+   </div></div>
+
+   <div class="lay"><div class="ln"><b>게임플레이 기반</b><i>Gameplay foundations</i></div><div class="mods">
+    <div class="m"><code>GameFramework</code><p>AActor · APawn · ACharacter · APlayerController · AGameModeBase · AWorldSettings · AWheeledVehicle · USpringArmComponent</p></div>
+    <div class="m"><code>GameFramework/Actor</code><p>배치용 액터 14종: AStaticMeshActor · ASkeletalMeshActor · 라이트 액터 · ADecalActor · ALevelTransitionTrigger …</p></div>
+    <div class="m"><code>Engine</code><p>UEngine · UGameEngine · UWorld · ULevel · UGameInstance · FTickTaskManager · FGameViewportClient · GameplayStatics</p></div>
+    <div class="m"><code>Components</code><p>UActorComponent · USceneComponent · UPrimitiveComponent · UCharacterMovementComponent · 라이트·셰이프·메시 컴포넌트</p></div>
+    <div class="m"><code>Script</code><p>FLuaScriptManager (sol::state 1개) · FLuaScriptInstance · FCoroutineScheduler · LuaBindings</p></div>
+    <div class="m"><code>Camera</code><p>APlayerCameraManager · UCameraComponent · UCameraModifier · UCameraShakeBase</p></div>
+    <div class="m"><code>UI</code><p>UWidget · UUserWidget · UButton · UTextBlock · UProgressBar · FUIRenderer · WidgetSerializer</p></div>
+   </div></div>
+
+   <div class="subs">
+    <div class="sb"><h3>렌더링<small>Render · Particles · Landscape · Text</small></h3>
+     <div class="tiers">
+      <div class="tier"><span>프런트엔드·디버그</span><div class="row">
+       <div class="m"><code>UI · Text</code><p>FUIRenderer · FTextRenderer · UFont</p></div>
+       <div class="m"><code>Render</code><p>FLineBatcher · FRealtimeGPUProfiler · GPUStats</p></div></div></div>
+      <div class="tier"><span>이펙트·후처리</span><div class="row">
+       <div class="m"><code>Particles</code><p>UParticleSystem · UParticleEmitter · 모듈 21종 · 빔/리본/메시 이미터</p></div>
+       <div class="m"><code>Landscape</code><p>ALandscape · ULandscapeComponent · 하이트맵·스플랫</p></div>
+       <div class="m"><code>Render/PostProcess</code><p>FDOFRenderer · FLensFlareRenderer · FExposureMeterRenderer · FHeightFogRenderer · FFXAARenderer · FCameraOverlayRenderer</p></div></div></div>
+      <div class="tier"><span>씬 렌더러</span><div class="row">
+       <div class="m"><code>Render · RenderGraph</code><p>FSceneRenderer · FRenderGraphBuilder · MeshPassProcessor · FProjectedShadowInfo · FForwardLightTileGrid · FSkeletalMeshObject (CPU/GPU 스킨)</p></div></div></div>
+      <div class="tier"><span>씬 그래프·컬링</span><div class="row">
+       <div class="m"><code>Engine · Math</code><p>FScene · FPrimitiveSceneProxy · FLightSceneInfo · TBVH · Frustum · OBBTree · QuadTree</p></div></div></div>
+      <div class="tier"><span>저수준 렌더러</span><div class="row">
+       <div class="m"><code>Render</code><p>FRenderer · FRenderDevice · FSwapchain · PipelineState · Shader · Buffer · FTexture2D · RenderCommand</p></div></div></div>
+     </div></div>
+    <div class="sb"><h3>충돌·물리<small>Physics · Collision</small></h3><div class="mods">
+     <div class="m"><code>Physics</code><p>FPhysicsSystem · FPhysScene · FBodyInstance · UBodySetup · UPhysicsAsset · UPhysicalMaterial · FPhysXVehicleManager</p></div>
+     <div class="m"><code>Physics/Cloth</code><p>FClothSystem · FClothScene · 가상 파티클·충돌</p></div>
+     <div class="m"><code>Collision</code><p>HitResult · CollisionProfile · Ray</p></div></div></div>
+    <div class="sb"><h3>애니메이션<small>Animation</small></h3><div class="mods">
+     <div class="m"><code>인스턴스·그래프</code><p>UAnimInstance · UAnimGraphInstance · AnimNode_StateMachine · AnimNode_BlendSpacePlayer · AnimNode_TwoWayBlend</p></div>
+     <div class="m"><code>에셋</code><p>UAnimSequence · UBlendSpace1D · UAnimDataModel · AnimBlueprintCompiler</p></div>
+     <div class="m"><code>이벤트</code><p>UAnimNotify · UAnimNotifyState · AnimNotifyQueue</p></div></div></div>
+    <div class="sb"><h3>오디오·내비<small>Audio · Navigation</small></h3><div class="mods">
+     <div class="m"><code>Audio</code><p>FAudioDevice · FAudioMixer · USoundWave · ActiveSound · SoundAttenuation</p></div>
+     <div class="m"><code>Navigation</code><p>UNavigationSystemV1 · FRecastNavMesh · UPathFollowingComponent</p></div></div></div>
+   </div>
+
+   <div class="lay"><div class="ln"><b>리소스</b><i>Resources · 에셋 관리</i></div><div class="mods">
+    <div class="m"><code>Asset</code><p>UAssetManager · AssetUtils · AssetLoadProfiler · FRenderResourceManager</p></div>
+    <div class="m"><code>URenderAsset 계열</code><p>UStaticMesh · USkeletalMesh · UTexture2D · UMaterial · UFont</p></div>
+    <div class="m"><code>Asset/*Importer · 파일 형식</code><p>FObjImporter · FFbxMeshBake (.fbx.bin) · AnimSequenceFile (.anim.bin) · SkeletalMeshAssetFile (.skeletalmesh) · ImageLoader</p></div>
+   </div></div>
+
+   <div class="lay"><div class="ln"><b>코어 시스템</b><i>Core systems</i></div><div class="mods">
+    <div class="m"><code>UObject</code><p>UObjectBase · UObject · UClass · UStruct · FProperty · GUObjectArray · ObjectPtr · WeakObjectPtr</p></div>
+    <div class="m"><code>Math</code><p>FVector · FMatrix · FQuat · FRotator · FTransform · VectorRegister_SSE</p></div>
+    <div class="m"><code>Containers</code><p>TArray · TMap · TSet · TSparseArray · TQueue · TIndirectArray</p></div>
+    <div class="m"><code>Serialization · Json</code><p>FArchive · FStructuredArchive · JsonArchive · BinaryArchiveFormatter · Json/Dom</p></div>
+    <div class="m"><code>Tasks · Core/Async</code><p>Tasks::FTaskScheduler · WorkStealingQueue · TaskPipe · FTaskPool</p></div>
+    <div class="m"><code>Core</code><p>FLog · FConfigFile · FConsoleManager · FStatRegistry · Delegate · NamePool · Paths · Guid</p></div>
+   </div></div>
+
+   <div class="lay"><div class="ln"><b>플랫폼 독립 계층</b><i>Platform independence layer</i></div><div class="mods">
+    <div class="m"><code>Launch</code><p>GuardedMain · FEngineLoop · WindowsCrashHandler</p></div>
+    <div class="m"><code>Core · Core/Windows · Core/HAL</code><p>FWindow · EngineTimer · FWindowsPlatformTime · FMemory</p></div>
+    <div class="m"><code>Input</code><p>FInputSystem · GameKeyboardInput · KeyCode</p></div>
+    <div class="m"><code>Audio</code><p>FAudioPlatformMiniaudio</p></div>
+   </div></div>
+
+   <div class="lay tp"><div class="ln"><b>서드파티 SDK</b><i>Source/ThirdParty</i></div><div class="mods">
+    <div class="m"><code>PhysX</code><p>강체·씬 쿼리·차량 → FPhysScene</p></div>
+    <div class="m"><code>NvCloth</code><p>천 시뮬레이션 → FClothScene</p></div>
+    <div class="m"><code>RecastNavigation (Detour)</code><p>dtNavMesh → FRecastNavMesh</p></div>
+    <div class="m"><code>lua + sol2</code><p>Lua는 엔진에 C로 컴파일, sol2 바인딩</p></div>
+    <div class="m"><code>miniaudio</code><p>오디오 장치 출력</p></div>
+    <div class="m"><code>stb · DDSLoader</code><p>stb_image · DDSTextureLoader11 → ImageLoader</p></div>
+    <div class="m"><code>json</code><p>nlohmann/json 3.12.0 → Json/Dom</p></div>
+    <div class="m edonly"><code>FBX SDK · ImGui · ImGuiNodeEditor</code><p>에디터 전용: FFbxImporter · 에디터 UI · 애님 블루프린트 그래프</p></div>
+   </div></div>
+
+   <div class="lay os"><div class="ln"><b>OS · 드라이버</b><i>Operating system</i></div><div class="mods">
+    <div class="m"><code>Win32</code><p>창·메시지 루프·커서·크래시 핸들러</p></div>
+    <div class="m"><code>Direct3D 11 · DXGI · D3DCompiler</code><p>d3d11.lib · dxgi.lib · dxguid.lib · d3dcompiler.lib (런타임 HLSL 컴파일)</p></div>
+   </div></div>
+   <div class="lay os"><div class="ln"><b>하드웨어</b><i>Hardware</i></div><div class="mods">
+    <div class="m"><code>x64 CPU</code><p>SSE 벡터 레지스터 · 작업 스레드</p></div>
+    <div class="m"><code>GPU</code><p>래스터·컴퓨트 셰이더</p></div>
+   </div></div>
+  </div>
+
+  <aside class="tools" aria-label="툴과 에디터">
+   <h3>툴 & 에디터</h3>
+   <p>런타임에 포함되지 않는 실행 파일과 빌드 단계입니다.</p>
+   <div class="tb"><code>KurisuEditor · KurisuEd</code><p>UEditorEngine (UEngine 파생) · PIE(PlayLevel) · EditorUndo · EditorSelection · GamePackager</p></div>
+   <div class="tb"><code>레벨 에디터</code><p>FLevelEditorTab · Outliner · Details · Viewports · ContentDrawer · OutputLog · Landscape · Gizmo</p></div>
+   <div class="tb"><code>에셋 에디터 10종</code><p>StaticMesh · SkeletalMesh · AnimSequence · AnimBlueprint · BlendSpace · Material · ParticleSystem · PhysicsAsset · PhysicalMaterial · UI</p></div>
+   <div class="tb"><code>Asset/FbxImporter</code><p>FFbxImporter: FBX SDK로 읽어 .fbx.bin · .anim.bin으로 굽기</p></div>
+   <div class="tb"><code>에디터 렌더링</code><p>FImGuiRenderer · FGridRenderer · FOutline · SceneDepthRenderer · CascadeFloorRenderer</p></div>
+   <div class="tb ht"><code>KurisuHeaderTool</code><p>빌드 전 실행. Tokenizer → HeaderParser → CodeGenerator가 *.generated.h를 만든다</p></div>
+   <div class="tb ht"><code>Shaders 프로젝트</code><p>EngineResources/Shaders의 41 .hlsl · 14 .hlsli를 VS에서 편집하는 보기 전용 프로젝트</p></div>
+  </aside>
+ </div>
+ <p class="note">엔진(<code>KurisuEngine</code>)의 include 경로에는 <code>Source/Editor</code>가 없어서 런타임은 에디터를 알 수 없습니다. FBX SDK도 에디터만 링크하므로, 게임은 미리 구운 <code>.fbx.bin</code>만 읽습니다.</p>
+</div></section>
+
+<!-- 2. 상속 트리 -->
+<section class="band sect" id="inherit"><div class="wrap">
+ <div class="sh"><div><h2>UObject 상속 트리</h2></div>
+  <p class="sub">Runtime·Gameplay·Editor 헤더에서 <code>class U…/A… : public U…/A…</code> 선언을 모두 추출해 만든 트리입니다. 자식이 있는 클래스는 상자와 하위 개수, 말단 클래스는 칩으로 묶었습니다. 회색 글씨는 소스 폴더입니다.</p></div>
+ <div class="tools-row">
+  <label for="q" class="hits">클래스 찾기</label>
+  <input type="search" id="q" placeholder="예: Light, Movement, Anim" autocomplete="off">
+  <span class="hits" id="hits" aria-live="polite"></span>
+ </div>
+ <div id="itree">
+  <div class="rootline"><span class="cn">UObjectBase <small>UObject</small></span><span class="arrow">→</span><span class="cn">UObject <small>UObject</small></span><span class="hits">Class·Outer·Name·Flags를 가진 모든 객체의 뿌리. 생성 시 GUObjectArray에 등록</span></div>
+  <div class="tcols" id="tcols"></div>
+ </div>
+ <div class="side3">
+  <div class="tcol soft"><h3>리플렉션 메타 <span>UObject 아님 · Property.h</span></h3><ul class="tree" id="ptree"></ul></div>
+  <div class="tcol soft"><h3>에셋 에디터 <span>Editor · F 클래스</span></h3><ul class="tree" id="etree"></ul></div>
+  <div class="tcol soft"><h3>뷰포트·탭·패널 <span>Editor · Engine</span></h3><ul class="tree" id="vtree"></ul></div>
+ </div>
+</div></section>
+
+<!-- 3. 소유 트리 -->
+<section class="band sect own" id="own"><div class="wrap">
+ <div class="sh"><div><h2>런타임 객체 소유 트리</h2></div>
+  <p class="sub">누가 누구를 만들고 지우는지를 멤버 선언 그대로 적었습니다. 검은 꼬리표는 값·<code>TUniquePtr</code> 소유, 이중선은 <code>NewObject(Outer)</code>로 만든 UObject 소유, 점선은 소유하지 않는 참조입니다.</p></div>
+ <div class="legend" style="margin:0 0 14px"><span><span class="edge own">소유</span> 값·TUniquePtr·TIndirectArray</span><span><span class="edge outer">Outer</span> NewObject(this)</span><span><span class="edge make">생성</span> 만들어 넘김</span><span><span class="edge reg">등록</span> 목록에 올림</span><span><span class="edge ref">참조</span> 소유 아님</span></div>
+ <div class="owncols">
+  <div class="box"><h3>게임 실행 파일 기준</h3><ul class="tree" id="otree"></ul></div>
+  <div style="display:grid;gap:12px;align-content:start">
+   <div class="box"><h3>에디터에서 추가되는 것</h3><ul class="tree" id="oetree"></ul></div>
+   <div class="box tint"><h3>UObject의 실제 수명</h3>
+    <p>모든 UObject는 생성자에서 전역 <code>TArray&lt;UObject*&gt; GUObjectArray</code>에 등록됩니다. Outer 관계는 "누가 묶어서 지우는가"를 뜻하고, 메모리는 이 배열이 끝까지 추적합니다.</p>
+    <ol>
+     <li><code>FEngineLoop::Exit</code>: GPU 프로파일러·<code>FTaskPool</code>·<code>Tasks::FTaskScheduler</code> 종료</li>
+     <li><code>GEngine-&gt;PreExit()</code> → <code>ShutdownAudioDevice()</code> (믹서 스레드 먼저)</li>
+     <li><code>UAssetManager::Shutdown()</code> → <code>FRenderResourceManager::Shutdown()</code></li>
+     <li><code>DestroyAllObjectsExceptEngine()</code> → <code>delete GEngine</code></li>
+     <li>그 뒤 Cloth·Physics SDK → DepthBuffer·Swapchain·Renderer → <code>RenderDevice-&gt;Shutdown()</code></li>
+    </ol>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<!-- 4. 프레임 루프 -->
+<section class="band sect" id="loop"><div class="wrap">
+ <div class="sh"><div><h2>한 프레임의 흐름</h2></div>
+  <p class="sub"><code>GuardedMain</code>의 <code>while (!IsEngineExitRequested()) EngineLoop.Tick();</code> 한 바퀴를 게임 실행 파일(<code>UGameEngine</code>) 기준으로 펼쳤습니다. 위에서 아래가 시간 순서, 열은 그 일을 하는 객체입니다. 민트는 물리 단계, 검정은 렌더 기록입니다.</p></div>
+ <div class="lanes" id="lanes">
+  <div class="lh">FEngineLoop<small>Launch</small></div>
+  <div class="lh">UGameEngine<small>GEngine</small></div>
+  <div class="lh">UWorld<small>Engine/World.cpp</small></div>
+  <div class="lh">서브시스템<small>물리·스크립트·오디오</small></div>
+ </div>
+ <p class="note">에디터(<code>UEditorEngine::Tick</code>)는 같은 자리에서 단축키 처리, PIE 시작·종료 요청, PIE 월드의 <code>TickWorldTravel</code>, 패키징 진행, 뷰포트 레이아웃·카메라 입력을 먼저 처리합니다. 에디터 월드는 <code>EditorWorldTick</code>에서 파티클·스프링 암·데칼만 직접 갱신합니다.</p>
+</div></section>
+
+<!-- 5. 렌더 패스 -->
+<section class="band sect" id="render"><div class="wrap">
+ <div class="sh"><div><h2>렌더 그래프 패스 순서</h2></div>
+  <p class="sub"><code>FSceneRenderer::AddCorePasses</code>와 <code>AddViewportPasses</code>가 <code>FRenderGraphBuilder</code>에 등록하는 패스를 등록 순서대로 늘어놓았습니다. 톤맵 전까지는 HDR(<code>R16G16B16A16_Float</code>) 타깃, 그 뒤는 LDR 장면 색입니다.</p></div>
+ <div id="rgroups"></div>
+ <div class="legend"><span><i class="k-eng"></i>래스터 패스</span><span><i style="box-shadow:inset 0 0 0 2px var(--bg),inset 0 0 0 3px var(--ink)"></i>컴퓨트 패스</span><span><i style="border-style:dashed"></i>ShowFlags로 켜는 디버그 보기</span><span><i class="k-ed"></i>에디터 뷰포트 전용</span><span><i class="k-game"></i>HDR→LDR 경계</span></div>
+ <p class="note">패스 이름은 코드의 <code>Pass.Name</code> 문자열 그대로이고, 아래 작은 글씨는 <code>EngineResources/Shaders</code>의 대응 셰이더입니다. <code>VisualizeWorldNormal</code>을 켜면 코어 패스 대신 <code>WorldNormal</code> 한 패스만 그립니다.</p>
+</div></section>
+
+<!-- 6. 빌드 모듈 -->
+<section class="band sect" id="modules"><div class="wrap">
+ <div class="sh"><div><h2>빌드 모듈 의존 관계</h2></div>
+  <p class="sub"><code>Setup/Build/premake5.lua</code>가 만드는 다섯 프로젝트입니다. 게임 모듈은 별도 라이브러리가 아니라 에디터와 게임 실행 파일 양쪽에 소스째 들어갑니다.</p></div>
+ <figure>
+ <div class="svgbox">
+ <svg viewBox="0 0 1100 720" role="img" aria-label="KurisuHeaderTool이 generated 헤더를 만들고, KurisuEditor와 KurisuGame이 Source/Gameplay를 함께 컴파일하며 정적 라이브러리 KurisuEngine을 링크한다">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <!-- HeaderTool -->
+  <rect x="30" y="40" width="300" height="150" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="48" y="74" class="t">KurisuHeaderTool</text>
+  <text x="48" y="98" class="s">ConsoleApp · Source/Programs</text>
+  <text x="48" y="128" class="mono">Tokenizer → HeaderParser</text>
+  <text x="48" y="150" class="mono">→ CodeGenerator</text>
+  <text x="48" y="176" class="s">엔진 코드 없이 std만 사용</text>
+  <!-- Generated -->
+  <rect x="30" y="400" width="300" height="180" fill="var(--bg)" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="48" y="432" class="t">Build/Generated</text>
+  <text x="48" y="464" class="mono">Runtime/*.generated.h</text>
+  <text x="48" y="482" class="s">엔진 · 에디터 · 게임이 include</text>
+  <text x="48" y="510" class="mono">Editor/*.generated.h</text>
+  <text x="48" y="528" class="s">에디터만</text>
+  <text x="48" y="556" class="mono">Gameplay/*.generated.h</text>
+  <text x="48" y="574" class="s">에디터 · 게임</text>
+  <line x1="180" y1="190" x2="180" y2="396" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="192" y="284" class="lbl">prebuildcommands</text>
+  <text x="192" y="304" class="s">모듈마다 실행해 생성</text>
+  <line x1="330" y1="490" x2="396" y2="490" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+  <text x="363" y="478" class="lbl" text-anchor="middle">#include</text>
+  <!-- Editor -->
+  <g class="inv">
+   <rect x="400" y="40" width="300" height="240" fill="currentColor"/>
+   <text x="418" y="74" class="t">KurisuEditor</text>
+   <text x="418" y="98" class="s">WindowedApp · startproject</text>
+   <text x="418" y="128" class="mono">Source/Editor</text>
+   <text x="418" y="150">ImGui · imgui-node-editor</text>
+   <text x="418" y="172">FBX SDK · libfbxsdk.dll 복사</text>
+   <text x="418" y="194" class="s">PhysX · NvCloth · d3d11 · dxgi</text>
+  </g>
+  <rect x="414" y="214" width="272" height="50" fill="var(--mint)"/>
+  <text x="550" y="236" class="mintt" text-anchor="middle">Source/Gameplay</text>
+  <text x="550" y="254" class="mintt" text-anchor="middle" style="font-weight:400;font-size:12px">AddGameplayModule()</text>
+  <!-- Game -->
+  <rect x="800" y="40" width="270" height="240" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="818" y="74" class="t">KurisuGame</text>
+  <text x="818" y="98" class="s">WindowedApp · 게임 런처</text>
+  <text x="818" y="128" class="mono">Source/Game</text>
+  <text x="818" y="150">debugargs DefaultProject.kproject</text>
+  <text x="818" y="172" class="s">GetEngineClass() → UGameEngine</text>
+  <text x="818" y="194" class="s">PhysX · NvCloth · d3d11 · dxgi</text>
+  <rect x="814" y="214" width="242" height="50" fill="var(--mint)" stroke="#3fae70"/>
+  <text x="935" y="236" class="mintt" text-anchor="middle">Source/Gameplay</text>
+  <text x="935" y="254" class="mintt" text-anchor="middle" style="font-weight:400;font-size:12px">AddGameplayModule()</text>
+  <!-- Editor -> Game -->
+  <line x1="700" y1="120" x2="796" y2="120" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 4" marker-end="url(#ah)"/>
+  <text x="750" y="110" class="lbl" text-anchor="middle">dependson</text>
+  <text x="750" y="142" class="s" text-anchor="middle">Release 배포</text>
+  <text x="750" y="158" class="s" text-anchor="middle">에 exe 포함</text>
+  <!-- Engine -->
+  <rect x="400" y="360" width="670" height="220" fill="var(--bg)" stroke="currentColor" stroke-width="2.5"/>
+  <text x="418" y="394" class="t">KurisuEngine</text>
+  <text x="418" y="418" class="s">StaticLib · Source/Runtime · EnginePCH.h</text>
+  <text x="418" y="452">함께 컴파일: lua (C) · DDSTextureLoader11 · Detour</text>
+  <text x="418" y="476">헤더 사용: stb_image · nlohmann/json · sol2 · miniaudio · PhysX · NvCloth</text>
+  <text x="418" y="510" class="acc">include 경로에 Source/Editor가 없다 → 런타임은 에디터를 모른다</text>
+  <text x="418" y="536" class="s">d3d11 같은 시스템 lib는 링크하지 않고 exe가 링크한다 (LNK2005 방지)</text>
+  <text x="418" y="560" class="s">dependson KurisuHeaderTool</text>
+  <!-- links -->
+  <line x1="550" y1="280" x2="550" y2="356" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="562" y="312" class="lbl">links</text>
+  <text x="562" y="330" class="s">엔진 .obj 직접 링크</text>
+  <line x1="935" y1="280" x2="935" y2="356" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="947" y="312" class="lbl">links</text>
+  <text x="947" y="330" class="s">엔진 .obj 직접 링크</text>
+  <!-- Shaders & note -->
+  <rect x="30" y="612" width="300" height="88" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="48" y="642" class="t">Shaders</text>
+  <text x="48" y="664" class="s">Utility · VS 보기 전용 · 빌드 제외</text>
+  <text x="48" y="686" class="s">41 .hlsl · 14 .hlsli</text>
+  <rect x="400" y="612" width="670" height="88" fill="var(--panel)" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="418" y="642">왜 .obj를 직접 링크하나: UClass는 헤더의 정적 객체가 등록한다.</text>
+  <text x="418" y="664" class="s">exe가 참조하지 않는 클래스의 .obj를 링커가 버리면 씬 로드 때 액터가 사라지므로</text>
+  <text x="418" y="686" class="s">UseLibraryDependencyInputs로 엔진 .obj 전부를 exe에 넣는다. 셰이더는 실행 중 D3DCompile.</text>
+ </svg>
+ </div>
+ <figcaption>실선은 링크, 점선은 생성 헤더 include, 짧은 점선은 빌드 순서 의존입니다. 모든 C++ 프로젝트는 KurisuHeaderTool에 dependson이 걸려 있어 헤더 툴이 가장 먼저 빌드됩니다.</figcaption>
+ </figure>
+</div></section>
+
+<!-- 7. 리플렉션 -->
+<section class="band sect" id="reflect"><div class="wrap">
+ <div class="sh"><div><h2>리플렉션과 클래스 등록</h2></div>
+  <p class="sub">UE의 UnrealHeaderTool과 같은 구조입니다. 헤더의 <code>UCLASS</code>·<code>UPROPERTY</code>를 빌드 전에 읽어 매크로 본문을 만들고, 프로그램 시작 시 정적 초기화로 <code>UClass</code>가 등록됩니다.</p></div>
+ <div class="flow">
+  <div class="fs"><h3>1. 헤더 작성</h3><p><code>#include "Actor.generated.h"</code>를 UCLASS보다 먼저 두고, 클래스 안에 <code>GENERATED_BODY()</code>. 순서가 틀리면 헤더 툴이 오류를 낸다.</p></div>
+  <div class="fs e"><h3>2. KurisuHeaderTool</h3><p>프리빌드에서 <code>Tokenizer</code> → <code>HeaderParser</code> → <code>CodeGenerator</code>. 내용이 같으면 쓰지 않는다 (<code>WriteIfChanged</code>).</p></div>
+  <div class="fs"><h3>3. *.generated.h</h3><p><code>GENERATED_BODY</code>가 <code>DECLARE_CLASS(AActor, UObject)</code>와 <code>RegisterProperties</code>로 펼쳐진다. 프로퍼티는 이름·<code>offsetof</code>·플래그.</p></div>
+  <div class="fs k"><h3>4. 정적 등록</h3><p><code>inline static FAutoRegister</code>가 시작 시 <code>StaticClass()</code>를 불러 <code>Name·Super·Size·Constructor</code>를 채우고 <code>RegisterClass(&amp;c)</code>.</p></div>
+  <div class="fs"><h3>5. 런타임 사용</h3><p><code>NewObject&lt;T&gt;(Outer, Class, Name)</code> → <code>GUObjectArray</code>. 씬 로드·직렬화·Details 패널이 <code>UClass</code>와 <code>FProperty</code>로 동작한다.</p></div>
+ </div>
+ <div class="codes">
+  <div class="code"><div class="bar"><span>Runtime/GameFramework/Actor.h</span><button type="button" data-copy="c1">복사</button></div><pre id="c1">#include "Actor.generated.h"
+
+UCLASS()
+class AActor : public UObject
+{
+	GENERATED_BODY()
+	…
+	UPROPERTY()
+	FString ScriptPath;
+	…
+	UPROPERTY(EditAnywhere)
+	bool bActorEnableCollision = true;
+};</pre></div>
+  <div class="code"><div class="bar"><span>Build/Generated/Runtime/Actor.generated.h</span><button type="button" data-copy="c2">복사</button></div><pre id="c2">// AActor (2 properties, 0 functions)
+#define FID_Runtime_GameFramework_Actor_h_19_GENERATED_BODY \
+	DECLARE_CLASS(AActor, UObject) \
+public: \
+	static void RegisterProperties(UClass* InClass) \
+	{ \
+		InClass-&gt;AddProperty&lt;decltype(ThisClass::ScriptPath)&gt;("ScriptPath", offsetof(ThisClass, ScriptPath), CPF_None); \
+		InClass-&gt;AddProperty&lt;decltype(ThisClass::bActorEnableCollision)&gt;("bActorEnableCollision", offsetof(ThisClass, bActorEnableCollision), CPF_EditAnywhere); \
+	} \
+private:</pre></div>
+ </div>
+</div></section>
+
+<!-- 8. 에셋 -->
+<section class="band sect" id="assets"><div class="wrap">
+ <div class="sh"><div><h2>에셋 임포트 파이프라인</h2></div>
+  <p class="sub">FBX는 에디터에서 한 번만 해석해 엔진 전용 바이너리로 굽고, 런타임은 SDK 없이 그 바이너리만 읽습니다. 같은 원본을 다시 임포트하면 원본 비교로 건너뜁니다.</p></div>
+ <div class="ap">
+  <div class="apc ed"><h3>에디터 · 임포트 시점<small>Editor/Asset/FbxImporter · FBX SDK</small></h3><ol>
+   <li><code>FFbxImporter::ImportToAssets(Path, Mode)</code><span>Mode = Static 또는 Skeletal</span></li>
+   <li><code>SameSource</code> 비교<span>기존 .fbx.bin의 원본 정보가 같으면 RegisterImported만 하고 끝</span></li>
+   <li><code>Open</code><span>FbxManager·Scene 생성, 임베디드 텍스처 추출</span></li>
+   <li><code>ReadMeshData</code><span>축·단위 정렬, 노드별 지오메트리</span></li>
+   <li><code>ReadSkeletonData</code> → <code>ImportAnimations</code><span>스켈레탈만. 스택마다 UAnimSequence, 재임포트 때 Notify·루트 모션 설정 유지</span></li>
+   <li><code>BuildSkeletalMesh</code> / <code>BuildStaticMesh</code><span>SDK와 무관한 엔진 자료로 변환</span></li>
+   <li class="k"><code>FFbxMeshBake::Write</code> · <code>AnimSequenceFile::Write</code><span>텍스처는 Textures/로 복사</span></li>
+  </ol></div>
+  <div class="apc disk"><h3>디스크<small>Content/FBX/&lt;Name&gt;/ 와 그 밖의 에셋</small></h3><ul>
+   <li><code>&lt;Name&gt;.fbx.bin</code><span>스켈레탈 메시 베이크</span></li>
+   <li><code>&lt;Name&gt;_Static.fbx.bin</code><span>스태틱 메시 베이크</span></li>
+   <li><code>&lt;Name&gt;.anim.bin</code><span>스택이 여럿이면 &lt;Name&gt;_&lt;스택&gt;.anim.bin</span></li>
+   <li><code>Textures/</code><span>복사된 디퓨즈·노멀 텍스처</span></li>
+   <li><code>*.skeletalmesh</code><span>베이크 경로 + 섹션 머티리얼 오버라이드</span></li>
+   <li><code>*.obj · *.png · *.dds</code><span>원본 그대로 런타임이 읽는 형식</span></li>
+   <li><code>*.physicsasset · *.physmat</code><span>물리 에셋·물리 머티리얼</span></li>
+  </ul></div>
+  <div class="apc"><h3>런타임 · 로드 시점<small>Runtime/Asset · SDK 없음</small></h3><ol>
+   <li><code>UAssetManager::LoadFbxMesh</code><span>FFbxMeshBake::Read → Static이면 CreateStaticMesh, 아니면 BuildBakedSkeletalMesh</span></li>
+   <li><code>LoadSkeletalMeshAsset</code><span>SkeletalMeshAssetFile::Read → 참조한 .fbx.bin을 FFbxMeshBake::Read</span></li>
+   <li><code>LoadAnimSequence</code><span>AnimSequenceFile::Read → UAnimSequence</span></li>
+   <li><code>LoadObjStaticMesh</code><span>FObjImporter::LoadStaticMeshData (파싱 → Cook) → UStaticMesh</span></li>
+   <li><code>ImageLoader</code><span>stb_image · DDSTextureLoader11 → UTexture2D</span></li>
+   <li class="k"><code>RegisterAsset(Key, Asset)</code><span>경로 키로 캐시. FindLoadedAsset이 다음 요청을 바로 돌려준다</span></li>
+  </ol></div>
+ </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+ <p>조사 기준: 커밋 <code>ff97f88</code>의 <code>Source/</code>와 <code>Setup/Build/premake5.lua</code>. 주요 출처: <code>Runtime/Launch/LaunchEngineLoop.cpp</code>, <code>Runtime/Engine/{Engine,GameEngine,World}.cpp</code>, <code>Runtime/Render/SceneRenderer.cpp</code>, <code>Runtime/UObject/Object.h</code>, <code>Runtime/Asset/AssetManager.cpp</code>, <code>Editor/Asset/FbxImporter/FbxImporter.cpp</code>, <code>Editor/KurisuEd/EditorEngine.h</code>. 상속 트리는 헤더 선언을 자동 추출했고, 나머지는 코드를 읽고 손으로 옮겼습니다.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- 2. 상속 트리 ---------- */
+const EDGES="AActor UObject GameFramework,AAmbientLightActor ALightActorBase GameFramework/Actor,ABillboardActor AActor GameFramework/Actor,ACameraActor AActor Camera,ACharacter APawn GameFramework,ADecalActor AActor GameFramework/Actor,ADefaultPawn APawn GameFramework,ADirectionalLightActor ALightActorBase GameFramework/Actor,AEarthGameMode AKurisuGameMode Gameplay,AExponentialHeightFogActor AActor GameFramework/Actor,AGameModeBase AActor GameFramework,AKurisuCharacter AMyCharacter Gameplay,AKurisuGameMode AGameModeBase Gameplay,ALandscape ALandscapeProxy Landscape,ALandscapeProxy AActor Landscape,ALevelTransitionTrigger AActor GameFramework/Actor,ALightActorBase AActor GameFramework/Actor,AMoonGameMode AGameModeBase Gameplay,AMoonPlayerController AMyPlayerController Gameplay,AMyCharacter ACharacter Gameplay,AMyPlayerController APlayerController Gameplay,AParticleSystemActor AActor GameFramework/Actor,APawn AActor GameFramework,APlayerCameraManager AActor Camera,APlayerController AActor GameFramework,APlayerStart AActor GameFramework,APointLightActor ALightActorBase GameFramework/Actor,ARover AWheeledVehicle Gameplay,ASimpleVehicle AWheeledVehicle GameFramework,ASkeletalMeshActor AActor GameFramework/Actor,ASkySphereActor AActor GameFramework/Actor,ASpotLightActor ALightActorBase GameFramework/Actor,AStaticMeshActor AActor GameFramework/Actor,ATextRenderActor AActor GameFramework/Actor,AWheeledVehicle APawn GameFramework,AWorldSettings AActor GameFramework,UActorComponent UObject Components,UAmbientLightComponent ULightComponent Components,UAnimDataModel UObject Animation,UAnimGraphInstance UAnimInstance Animation,UAnimInstance UObject Animation,UAnimNotify UObject Animation,UAnimNotifyState UObject Animation,UAnimNotifyState_AttackWindow UAnimNotifyState Gameplay,UAnimNotifyState_Named UAnimNotifyState Animation,UAnimNotify_PlaySound UAnimNotify Animation,UAnimSequence UAnimSequenceBase Animation,UAnimSequenceBase UAnimationAsset Animation,UAnimSingleNodeInstance UAnimInstance Animation,UAnimationAsset UObject Animation,UAssetManager UObject Asset,UAudioComponent USceneComponent Components,UBillboardComponent UPrimitiveComponent Components,UBlendSpace1D UAnimationAsset Animation,UBlobShadowComponent UPrimitiveComponent Components,UBodySetup UBodySetupCore Physics,UBodySetupCore UObject Physics,UBoxComponent UShapeComponent Components,UButton UPanelWidget UI,UCameraComponent USceneComponent Camera,UCameraModifier UObject Camera,UCameraModifier_CameraShake UCameraModifier Camera,UCameraModifier_Photo UCameraModifier Camera,UCameraShakeBase UObject Camera,UCanvasPanel UPanelWidget UI,UCapsuleComponent UShapeComponent Components,UCharacterMovementComponent UPawnMovementComponent Components,UClass UStruct UObject,UCurveFloat UObject Curves,UDecalComponent USceneComponent Components,UDirectionalLightComponent ULightComponent Components,UEditorEngine UEngine Editor/KurisuEd,UEngine UObject Engine,UExponentialHeightFogComponent USceneComponent Components,UFont URenderAsset Text,UGameEngine UEngine Engine,UGameInstance UObject Engine,UImage UWidget UI,UKurisuAnimInstance UAnimInstance Gameplay,ULandscapeComponent UPrimitiveComponent Landscape,ULevel UObject Engine,ULightComponent ULightComponentBase Components,ULightComponentBase USceneComponent Components,ULocalLightComponent ULightComponent Components,UMaterial UMaterialInterface Render,UMaterialInterface URenderAsset Render,UMeshComponent UPrimitiveComponent Components,UMovementComponent UActorComponent Components,UMyAnimInstance UAnimInstance Gameplay,UNavigationSystemV1 UObject Navigation,UPanelWidget UWidget UI,UParticleEmitter UObject Particles,UParticleLODLevel UObject Particles,UParticleModule UObject Particles,UParticleModuleAcceleration UParticleModule Particles/Module,UParticleModuleBeamNoise UParticleModule Particles/Module,UParticleModuleCollision UParticleModule Particles/Module,UParticleModuleColor UParticleModule Particles/Module,UParticleModuleColorOverLife UParticleModule Particles/Module,UParticleModuleEventGenerator UParticleModule Particles/Module,UParticleModuleEventReceiverBase UParticleModule Particles/Module,UParticleModuleEventReceiverKillAll UParticleModuleEventReceiverBase Particles/Module,UParticleModuleEventReceiverSpawn UParticleModuleEventReceiverBase Particles/Module,UParticleModuleLifetime UParticleModule Particles/Module,UParticleModuleLocation UParticleModule Particles/Module,UParticleModuleMeshRotationRate UParticleModule Particles/Module,UParticleModuleRequired UParticleModule Particles/Module,UParticleModuleSize UParticleModule Particles/Module,UParticleModuleSizeMultiplyLife UParticleModule Particles/Module,UParticleModuleSpawn UParticleModule Particles/Module,UParticleModuleSubUV UParticleModule Particles/Module,UParticleModuleTypeDataBase UParticleModule Particles/Module,UParticleModuleTypeDataBeam UParticleModuleTypeDataBase Particles/Module,UParticleModuleTypeDataMesh UParticleModuleTypeDataBase Particles/Module,UParticleModuleTypeDataRibbon UParticleModuleTypeDataBase Particles/Module,UParticleModuleVelocity UParticleModule Particles/Module,UParticleSystem UObject Particles,UParticleSystemComponent UPrimitiveComponent Components,UPathFollowingComponent UActorComponent Components,UPawnMovementComponent UMovementComponent Components,UPhysicalMaterial UObject Physics,UPhysicsAsset UObject Physics,UPhysicsConstraintComponent USceneComponent Components,UPhysicsConstraintTemplate UObject Physics,UPointLightComponent ULocalLightComponent Components,UPrimitiveComponent USceneComponent Components,UProgressBar UWidget UI,UProjectileMovementComponent UMovementComponent Components,URenderAsset UObject Asset,URotatingMovementComponent UMovementComponent Components,USceneComponent UActorComponent Components,UScriptComponent UActorComponent Components,UScriptStruct UStruct UObject,UShapeComponent UPrimitiveComponent Components,USkeletalBodySetup UBodySetup Physics,USkeletalMesh URenderAsset Render,USkeletalMeshComponent USkinnedMeshComponent Components,USkinnedMeshComponent UMeshComponent Components,USkySphereComponent USceneComponent Components,USoundBase UObject Audio,USoundWave USoundBase Audio,USphereComponent UShapeComponent Components,USpotLightComponent UPointLightComponent Components,USpringArmComponent USceneComponent GameFramework,USpriteBatchComponent UPrimitiveComponent Components,UStaticMesh URenderAsset Render,UStaticMeshComponent UMeshComponent Components,UStruct UObject UObject,UTextBlock UWidget UI,UTextRenderComponent UPrimitiveComponent Components,UTexture2D URenderAsset Render,UUserWidget UWidget UI,UVerticalBox UPanelWidget UI,UViewfinderWidget UUserWidget UI,UWheeledVehicleMovementComponent UPawnMovementComponent Components,UWidget UObject UI,UWorld UObject Engine";
+const kids={},dir={};
+let n=0;
+for(const e of EDGES.split(',')){const [c,p,d]=e.split(' ');(kids[p]=kids[p]||[]).push(c);dir[c]=d;n++}
+document.getElementById('ncls').textContent=n;
+const size=c=>(kids[c]||[]).reduce((a,k)=>a+1+size(k),0);
+const kind=c=>dir[c]==='Gameplay'?' g':(dir[c]||'').startsWith('Editor')?' ed':'';
+const chip=c=>`<span class="cn${kind(c)}" data-n="${esc(c.toLowerCase())}" title="${esc(dir[c]||'')}">${esc(c)}</span>`;
+const branch=c=>`<span class="cn${kind(c)}" data-n="${esc(c.toLowerCase())}">${esc(c)} <small>${esc(dir[c]||'')}</small> <em>${size(c)}</em></span>`;
+const sub=c=>{
+ const ks=kids[c]||[];
+ const br=ks.filter(k=>kids[k]).sort((a,b)=>size(b)-size(a));
+ const lf=ks.filter(k=>!kids[k]).sort();
+ return `<ul>${br.map(k=>`<li>${branch(k)}${sub(k)}</li>`).join('')}${lf.length?`<li class="leaves">${lf.map(chip).join('')}</li>`:''}</ul>`;
+};
+const panel=(title,roots,note)=>{
+ const total=roots.reduce((a,r)=>a+1+size(r),0);
+ return `<div class="tcol"><h3>${esc(title)}<span>${total}개 · ${esc(note)}</span></h3><ul class="tree">${roots.map(r=>`<li>${kids[r]?branch(r)+sub(r):chip(r)}</li>`).join('')}</ul></div>`;
+};
+const others=(kids.UObject||[]).filter(k=>k!=='AActor'&&k!=='UActorComponent').sort((a,b)=>(dir[a]==='Particles')-(dir[b]==='Particles')||size(b)-size(a)||a.localeCompare(b));
+document.getElementById('tcols').innerHTML=
+ panel('AActor 계열',['AActor'],'월드에 놓이는 것')+
+ panel('UActorComponent 계열',['UActorComponent'],'액터에 붙는 기능')+
+ panel('그 밖의 UObject',others,'엔진·에셋·애니메이션·UI');
+const q=document.getElementById('q'),it=document.getElementById('itree'),hits=document.getElementById('hits');
+const nodes=[...it.querySelectorAll('.cn[data-n]')];
+q.addEventListener('input',()=>{
+ const v=q.value.trim().toLowerCase();
+ let h=0;
+ for(const el of nodes){const m=v&&el.dataset.n.includes(v);el.classList.toggle('hit',!!m);if(m)h++}
+ it.classList.toggle('searching',!!v);
+ hits.textContent=v?`${h}개 일치`:'';
+});
+
+/* 작은 트리: [이름, 종류, 자식들] */
+const mini=(t)=>`<li><span class="cn${t[1]?' '+t[1]:''}">${esc(t[0])}</span>${t[2]&&t[2].length?`<ul>${t[2].map(mini).join('')}</ul>`:''}</li>`;
+const leafRow=(arr,k)=>`<li class="leaves">${arr.map(a=>`<span class="cn${k?' '+k:''}">${esc(a)}</span>`).join('')}</li>`;
+document.getElementById('ptree').innerHTML=`<li><span class="cn">FField</span><ul><li><span class="cn">FProperty</span><ul>
+ <li><span class="cn">FNumericProperty</span> <span class="hits">TProperty_Numeric&lt;T&gt; 경유</span><ul>${leafRow(['FFloatProperty','FIntProperty','FUInt32Property','FVectorProperty','FVector4Property','FRotatorProperty'])}</ul></li>
+ <li><span class="hits">TProperty&lt;T, FProperty&gt; 경유</span><ul>${leafRow(['FBoolProperty','FStrProperty','FNameProperty','FTransformProperty','FColorProperty','FLinearColorProperty','FClassProperty','FObjectProperty'])}</ul></li>
+ ${leafRow(['FEnumProperty','FStructProperty','FArrayProperty'])}
+</ul></li></ul></li><li><span class="cn">FFieldClass</span> <span class="hits">프로퍼티 타입 정보</span></li>`;
+document.getElementById('etree').innerHTML=mini(['FAssetEditor','ed',[
+ ['FSkeletalPreviewEditor','ed',[['FSkeletalMeshEditor','ed'],['FAnimSequenceEditor','ed'],['FAnimBlueprintEditor','ed'],['FBlendSpaceEditor','ed'],['FPhysicsAssetEditor','ed']]],
+ ['FStaticMeshEditor','ed'],['FMaterialEditor','ed'],['FParticleSystemEditor','ed'],['FPhysicalMaterialEditor','ed'],['FUIEditor','ed']]]);
+document.getElementById('vtree').innerHTML=
+ mini(['FViewportClient','',[['FGameViewportClient',''],['FEditorViewportClient','ed',[['FLevelEditorViewportClient','ed'],['FAssetEditorViewportClient','ed']]]]])+
+ mini(['IEditorTab','ed',[['FLevelEditorTab','ed'],['FAssetEditorTab','ed',[['FDockedAssetEditorTab','ed',[['에셋별 탭 ×8','ed']]]]]]])+
+ mini(['IEditorPanel','ed',[['FOutlinerPanel','ed'],['FDetailsPanel','ed'],['FContentDrawerPanel','ed'],['FOutputLogPanel','ed'],['FLandscapeEditorPanel','ed'],['FAssetEditorPanelBase','ed',[['TAssetEditorPanel<T> → 에셋 에디터 패널','ed']]]]]);
+
+/* ---------- 3. 소유 트리: [이름, 노드종류, 엣지, 멤버, 메모, 자식] ---------- */
+const EL={own:'소유',outer:'Outer',ref:'참조',make:'생성',reg:'등록'};
+const onode=t=>{
+ const [nm,k,e,m,note,ch]=t;
+ const head=e?`<div class="on"><span class="edge ${e}">${EL[e]}</span><code class="mem">${esc(m)}</code></div>`:'';
+ return `<li>${head}<span class="nd ${k}">${esc(nm)}${note?`<small>${esc(note)}</small>`:''}</span>${ch&&ch.length?`<ul>${ch.map(onode).join('')}</ul>`:''}</li>`;
+};
+const ACTOR=['AActor','u','outer','TArray<AActor*> Actors','SpawnActor: NewObject<AActor>(PersistentLevel, Class)',[
+ ['UActorComponent 들','u','outer','TArray<UActorComponent*> Components','NewObject<UActorComponent>(this, Class)',[
+  ['USceneComponent','u','ref','USceneComponent* RootComponent','기본값 CreateDefaultSubobject("DefaultSceneRoot")',[
+   ['USceneComponent 부착 트리','u','ref','AttachParent · TArray<USceneComponent*> AttachChildren','변환만 이을 뿐 소유하지 않음',[]]]],
+  ['FBodyInstance','f','own','FBodyInstance BodyInstance  (UPrimitiveComponent)','PhysX 강체',[]],
+  ['FPrimitiveSceneProxy','f','make','CreateSceneProxy()  (UPrimitiveComponent)','FScene에 등록',[]],
+  ['FSkeletalMeshObject','f','own','TUniquePtr<FSkeletalMeshObject> MeshObject  (USkinnedMeshComponent)','CPU/GPU 스킨',[]],
+  ['UAnimInstance','u','outer','UAnimInstance* AnimInstance  (USkeletalMeshComponent)','NewObject<UAnimSingleNodeInstance>(this) 또는 UAnimGraphInstance',[]],
+  ['UStaticMesh · USkeletalMesh','u','ref','StaticMesh · SkeletalMesh','에셋은 UAssetManager 캐시가 관리',[]],
+  ['FLuaScriptInstance','f','ref','FLuaScriptInstance* Instance  (UScriptComponent)','공유 sol::state의 environment',[]]]],
+ ['FActorTickFunction','f','own','FActorTickFunction PrimaryActorTick','FTickTaskManager에 등록되어 틱 그룹마다 실행',[]],
+ ['UWorld · ULevel','u','ref','UWorld* World · ULevel* Level','역참조',[]]]];
+const PC=['APlayerController','u','outer','Actors 중 하나 (AActor 파생)','',[
+ ['APlayerCameraManager','u','ref','APlayerCameraManager* PlayerCameraManager','',[]],
+ ['APawn','u','ref','APawn* PossessedPawn','Possess한 폰',[]],
+ ['UPathFollowingComponent','u','ref','UPathFollowingComponent* PathFollowingComponent','',[]]]];
+const WORLD=['UWorld','u','own','UWorld* ThisCurrentWorld','DestroyWorld로 정리',[
+ ['ULevel','u','outer','ULevel* PersistentLevel · TArray<ULevel*> Levels','NewObject<ULevel>(this)',[ACTOR,PC]],
+ ['FScene','f','own','FScene Scene  (값)','렌더러가 읽는 프록시 목록',[
+  ['FPrimitiveSceneProxy','f','reg','TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies','',[]],
+  ['FLightSceneInfo','f','reg','TArray<FLightSceneInfo*> Lights','',[]]]],
+ ['FPhysScene','f','own','TUniquePtr<FPhysScene> PhysicsScene','PhysX 씬 · FPhysXVehicleManager',[]],
+ ['FClothScene','f','own','TUniquePtr<FClothScene> ClothScene','NvCloth',[]],
+ ['FTickTaskManager','f','own','FTickTaskManager TickTaskManager','',[]],
+ ['FCoroutineScheduler','f','own','FCoroutineScheduler CoroutineScheduler','Lua 코루틴',[]],
+ ['UNavigationSystemV1','u','outer','NewObject<UNavigationSystemV1>(this, "NavigationSystem")','RF_Transient',[]],
+ ['AGameModeBase · APlayerController · APawn · ACameraActor','u','ref','AuthorityGameMode · PlayerController · PlayerPawn · MainCamera','바로가기 포인터',[]]]];
+const GAME=['GuardedMain()','g',null,null,'Launch/Launch.cpp',[
+ ['FEngineLoop','f','own','FEngineLoop EngineLoop  (지역 변수)','창·디바이스·루프, 엔진 모드는 모른다',[
+  ['FPhysicsSystem','f','own','TUniquePtr<FPhysicsSystem> PhysicsSystem','PhysX SDK, 월드보다 오래 산다',[]],
+  ['FClothSystem','f','own','TUniquePtr<FClothSystem> ClothSystem','',[]],
+  ['FRenderDevice','f','own','TUniquePtr<FRenderDevice> RenderDevice','D3D11 디바이스',[]],
+  ['FRenderer','f','own','TUniquePtr<FRenderer> Renderer','',[
+   ['후처리·하늘·텍스트 렌더러 9개','f','own','TUniquePtr<FDOFRenderer> DOF · FFXAARenderer · FLensFlareRenderer …','',[]]]],
+  ['FWindow · FSwapchain · FTexture2D','f','own','MainWindow · Swapchain · DepthBuffer','',[]],
+  ['GEngine : UGameEngine','u','make','PreInit(hInstance, GetEngineClass()) → Init()','전역 포인터, Exit에서 마지막에 delete',[
+   ['FAudioDevice','f','own','FAudioDevice* MainAudioDevice','',[['FAudioMixer','f','own','FAudioMixer Mixer','믹서 스레드',[]]]],
+   ['FWorldContext','f','own','TIndirectArray<FWorldContext> WorldContextlist','EWorldType: Game · Editor · PIE · EditorPreview',[
+    ['UGameInstance','u','own','UGameInstance* OwningGameInstance','OpenStartupMap에서 생성',[]],
+    ['FGameViewportClient','f','own','TSharedPtr<FGameViewportClient> GameViewport','',[]],
+    WORLD]]]]]]]];
+document.getElementById('otree').innerHTML=onode(GAME);
+const ED=['UEditorEngine (에디터의 GEngine)','ed',null,null,'Editor/KurisuEd',[
+ ['FEditorManager','ed','own','TUniquePtr<FEditorManager> EditorManager','',[
+  ['FEditorTabContainer','ed','own','FEditorTabContainer TabContainer','',[]],
+  ['FLevelEditorTab','ed','own','TUniquePtr<FLevelEditorTab> LevelEditorTab','',[
+   ['IEditorPanel 들','ed','own','TArray<TUniquePtr<IEditorPanel>> Panels','Outliner · Details · Viewports · ContentDrawer …',[]]]],
+  ['FAssetEditor','ed','own','TArray<TUniquePtr<FAssetEditor>> Editors','열린 에셋마다 하나',[
+   ['FPreviewScene','ed','own','FPreviewScene PreviewScene','EditorPreview 월드',[
+    ['FWorldContext','f','ref','FWorldContext* WorldContext','실소유는 UEngine::WorldContextlist',[]]]],
+   ['FEditorViewportClient · IEditorTab','ed','own','TUniquePtr<…> ViewportClient · Tab','',[]]]]]],
+ ['FImGuiRenderer · FGizmo · FOutline · FUIRenderer · FEditorSettingsManager','ed','own','TUniquePtr<…> ×5','',[]],
+ ['FEditorSelection · FGamePackager · FEditorCommand','ed','own','Selection · Packager · Save · Play · Simulate …','값 멤버',[]],
+ ['FWindow · FSwapchain','f','own','TUniquePtr PIEWindow · PIESwapchain','새 창 PIE',[]],
+ ['UWorld (Editor · PIE)','u','ref','UWorld* EditorWorld · UWorld* PlayWorld','실소유는 각 FWorldContext',[]],
+ ['패널 바로가기','ed','ref','FOutlinerPanel* · FDetailsPanel* · FViewportsPanel* …','실소유는 FLevelEditorTab',[]]]];
+document.getElementById('oetree').innerHTML=onode(ED);
+
+/* ---------- 4. 프레임 루프: [레인, 코드, 설명, 종류] ---------- */
+const LN=['FEngineLoop','UGameEngine','UWorld','서브시스템'];
+const STEPS=[
+ ['phase','시작 (한 번)'],
+ [0,'PreInit(hInstance, EngineClass)','프로젝트 경로, 디바이스·창·스왑체인·에셋 준비. GEngine은 아직 없다'],
+ [0,'Init()','받아 둔 UClass로 GEngine을 만들고 GEngine->Init()'],
+ [1,'Start() → OpenStartupMap','Game 월드 컨텍스트와 UGameInstance를 만들고 시작 맵을 연다'],
+ ['phase','매 프레임: FEngineLoop::Tick()'],
+ [0,'EngineTimer::Tick · FInputSystem::UpdateInputStates','델타 시간과 키 상태 갱신'],
+ [0,'MainWindow->ProcessMessage · HandleResize','창이 닫히면 종료 요청만 남기고, 최소화면 건너뛴다'],
+ [0,'GEngine->Tick(DeltaTime)','FRealtimeGPUProfiler::BeginFrame / EndFrame으로 감싼다'],
+ [1,'TickWorldTravel','지난 프레임에 요청된 맵 전환을 월드 Tick 전에 처리'],
+ [1,'DispatchInput','뷰포트 영역 갱신, 입력을 컨트롤러로'],
+ [2,'UWorld::Tick','히트 스톱·시간 배율 적용, Scene.UpdateAllTransforms()'],
+ [2,'GameWorldTick: BeginPlayList','새로 스폰된 액터의 BeginPlay'],
+ [2,'RunTickGroup(PrePhysics → DuringPhysics)','FTickTaskManager가 등록된 틱 함수만 실행'],
+ [3,'FPhysScene::Tick(DeltaTime)','PhysX 시뮬레이션','phys'],
+ [2,'RunTickGroup(PostPhysics → PostUpdateWork)','결과를 회수한 뒤 스프링 암 등'],
+ [3,'FCoroutineScheduler::Tick','Lua 코루틴 재개'],
+ [3,'UpdatePhysicsOverlaps','모든 바디를 씬 쿼리로 오버랩 판정','phys'],
+ [3,'FLuaBindings::FlushPendingDestroy','스크립트가 지운 객체 정리'],
+ [3,'TickCloth','NvCloth 입력 준비·시뮬레이션','phys'],
+ [2,'PlayerController->UpdateCameraManager','플레이어 카메라 갱신'],
+ [2,'FlushSkinnedMeshRenderUpdates','지연시킨 스키닝 갱신을 한 번에 반영'],
+ [2,'UpdateAllTransforms · FlushPendingDestroyActors','틱 순회가 끝난 뒤에야 액터를 안전하게 해제'],
+ [3,'FAudioDevice::SetListener · Update','리스너 = 플레이어 컨트롤러 시점'],
+ [1,'Viewport.TickUI','위젯 갱신'],
+ [1,'RedrawViewports','FGameViewportClient::Draw로 렌더 그래프 기록 → SceneColor를 백버퍼로 복사','ren'],
+ [1,'FStatRegistry::EndFrame','통계 마감'],
+ [0,'Swapchain->SwapBuffers(SyncInterval)','Present','ren'],
+ [0,'GEngine->NotifyFramePresented','레벨 전환 로딩창을 닫을 수 있는 시점'],
+ [0,'UpdateFrameStats','FPS 평균'],
+ ['phase','종료 (한 번)'],
+ [0,'Exit()','PreExit → 오디오 → 에셋 → UObject 일괄 삭제 → GEngine → SDK → 디바이스']
+];
+document.getElementById('lanes').insertAdjacentHTML('beforeend',STEPS.map((s,i)=>s[0]==='phase'
+ ?`<div class="phase" style="grid-row:${i+2}">${esc(s[1])}</div>`
+ :`<div class="st${s[3]?' '+s[3]:''}" style="grid-column:${s[0]+1};grid-row:${i+2}"><span class="ln2">${esc(LN[s[0]])}</span><code>${esc(s[1])}</code><p>${esc(s[2])}</p></div>`).join(''));
+
+/* ---------- 5. 렌더 패스: [이름, 셰이더/설명, 종류] ---------- */
+const RG=[
+ ['hdr','HDR 장면','LightingHDR · SceneDepth','코어 패스. 하늘이 HDR 타깃을 지우고 포워드 패스가 그 위에 Load로 그린다',[
+  ['Skybox','SkyboxShader · 원근 뷰만'],['ShadowDepths','ShadowDepth → ShadowDepthAtlas'],['DepthPrepass','DepthPrepass → SceneDepth'],
+  ['ShadowProjection','ShadowProjection → ScreenShadowMask','',],['TileLightCulling','TileBasedLightCulling · 타일별 광원 목록','c'],
+  ['ForwardOpaque','UberLit · 포워드 조명'],['Decal','DecalShader · BVH로 수신 대상 질의'],['BillboardOpaque','BillboardShader · 알파 마스크'],
+  ['HeightFog','HeightFogShader'],['Translucent','StaticMeshTranslucentShader'],['SceneText','TextShader']]],
+ ['hdr','HDR 후처리','LightingHDR','노출을 곱하기 전 HDR 값을 읽어야 하는 효과들',[
+  ['DOF_Foreground','DOF_Foreground'],['DOF_Background','DOF_Background'],['DOF_Finalize','DOF_Finalize'],
+  ['LensFlareBright','반해상도'],['LensFlareBokeh','조리개 모양'],['LensFlareGhost','LensFlareGhost'],['LensFlareBlurH','LensFlareBlur'],['LensFlareBlurV','LensFlareBlur'],['LensFlareComposite','HDR에 더함'],
+  ['ExposureMeter','자동 노출 측정'],['ToneMap','ToneMapShader · HDR → LDR','key']]],
+ ['','LDR 뷰포트','SceneColorFront / Back','톤맵 이후. FXAA는 앞뒤 버퍼를 바꿔 쓴다',[
+  ['SceneDepthVisualization','SceneDepthShader','d'],['CameraOverlay','CameraOverlay · 비네트'],['FXAA','FxaaShader'],
+  ['LightCullingDebug','LightCullingDebug','d'],['DOFVisualize','DOFVisualize','d'],['CascadeFloorVisualization','CascadeFloorShader','d'],['LandscapeLODOverlay','LandscapeLODOverlay','d']]],
+ ['','에디터 오버레이','SceneColor · SceneDepth','에디터 뷰포트 콜백이 채운다. 기즈모 전에 깊이를 지워 항상 위에 보인다',[
+  ['EditorSurface','','e'],['EditorLines','LineBatcher','e'],['EditorGrid','GridShader','e'],['EditorOutline','OutlineShader','e'],['EditorGizmo','GizmoShader · 깊이 Clear','e'],['EditorClearDepth','','e'],['EditorUUID','','e']]],
+ ['','마무리','SceneColor → 백버퍼','게임 UI까지 그린 뒤 UGameEngine이 백버퍼로 CopyResource, 루프가 Present',[
+  ['SceneCapture','사진 캡처용'],['GameUI','UIShader · 위젯']]]
+];
+document.getElementById('rgroups').innerHTML=RG.map(([cls,t,res,desc,ps])=>`<div class="rg ${cls}"><div class="rgl"><b>${esc(t)}</b><span><code>${esc(res)}</code></span><span>${esc(desc)}</span></div><div class="passes">${ps.map(([nm,sh,k])=>`<div class="ps${k?' '+k:''}"><code>${esc(nm)}</code>${sh?`<small>${esc(sh)}</small>`:''}</div>`).join('')}</div></div>`).join('');
+
+/* 복사 버튼 */
+for(const b of document.querySelectorAll('[data-copy]')){
+ b.addEventListener('click',async()=>{
+  const t=document.getElementById(b.dataset.copy).textContent;
+  try{await navigator.clipboard.writeText(t);b.textContent='복사됨'}catch(e){b.textContent='복사 불가'}
+  setTimeout(()=>{b.textContent='복사'},1600);
+ });
+}
+}
+</script>
+</body>
+</html>
