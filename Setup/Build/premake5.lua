@@ -52,12 +52,13 @@ premake.override(vstudio.vc2010.elements, "projectReferences", function(base, pr
 	return calls
 end)
 
--- 에디터 FBX 임포터는 저장소에 포함한 Windows x64 동적 링크 SDK를 사용한다.
+-- 에디터 FBX 임포터는 Windows x64 동적 링크 SDK를 사용한다.
+-- SDK lib/dll은 라이선스상 저장소에 넣지 않고, GenerateProjects.ps1이 로컬 설치본에서 복사한다.
 local FbxSdkRoot = path.join(ProjectRoot, "Source/ThirdParty/FBX")
 if _ACTION then
 	for _, File in ipairs({ "include/fbxsdk.h", "lib/x64/debug/libfbxsdk.lib", "lib/x64/debug/libfbxsdk.dll", "lib/x64/release/libfbxsdk.lib", "lib/x64/release/libfbxsdk.dll" }) do
 		if not os.isfile(path.join(FbxSdkRoot, File)) then
-			error("Bundled FBX SDK file is missing: " .. File)
+			error("FBX SDK file is missing: " .. File .. " (run SlnGenerator.bat to copy it from an Autodesk FBX SDK 2020.3.11 install)")
 		end
 	end
 end
